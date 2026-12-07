@@ -8,7 +8,7 @@ const prisma = new PrismaClient();
 const baseUrl = process.env.API_TEST_BASE_URL || 'http://127.0.0.1:4000';
 const secret = process.env.JWT_ACCESS_SECRET;
 const suffix = crypto.randomUUID();
-const ids = { users: [], patients: [], providers: [], appointments: [], encounters: [], departments: [] };
+const ids = { users: [], patients: [], providers: [], appointments: [], encounters: [], departments: [], consents: [] };
 let tokens;
 
 function token(user) {
@@ -95,6 +95,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (ids.consents.length) await prisma.consent.deleteMany({ where: { id: { in: ids.consents } } });
   if (ids.encounters.length) await prisma.encounter.deleteMany({ where: { id: { in: ids.encounters } } });
   if (ids.appointments.length) await prisma.appointment.deleteMany({ where: { id: { in: ids.appointments } } });
   if (ids.patients.length) await prisma.patient.deleteMany({ where: { id: { in: ids.patients } } });
@@ -184,4 +185,28 @@ test('appointment API rejects overlapping provider bookings', async () => {
     })
   });
   assert.equal(secondOverlap.status, 409, 'new booking must prevent a later overlapping booking');
+});
+
+
+test('FHIR Patient export requires active consent and records an audit event', async () => {
+  const denied = await request(`/fhir/patients/${ids.patientA}`, tokens.patientA);
+  assert.equal(denied.status, 403, 'FHIR export is denied without explicit consent');
+
+  const consent = await prisma.consent.create({
+    data: { patientId: ids.patientA, purpose: 'FHIR_EXPORT', granted: true }
+  });
+  ids.consents.push(consent.id);
+
+  const exported = await request(`/fhir/patients/${ids.patientA}`, tokens.patientA);
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-type') || '', /application\\/fhir\\+json/);
+  const resource = await exported.json();
+  assert.equal(resource.resourceType, 'Patient');
+  assert.equal(resource.id, ids.patientA);
+  assert.equal(resource.identifier[0].system, 'urn:medicore:mrn');
+  assert.equal(resource.name[0].family, 'Patient A');
+
+  await prisma.consent.update({ where: { id: consent.id }, data: { granted: false, revokedAt: new Date() } });
+  const revoked = await request(`/fhir/patients/${ids.patientA}`, tokens.patientA);
+  assert.equal(revoked.status, 403, 'FHIR export is denied after consent revocation');
 });
