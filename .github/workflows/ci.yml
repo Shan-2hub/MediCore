@@ -99,10 +99,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 20}
-      - name: Audit API dependencies
-        run: cd apps/api && npm audit --omit=dev --audit-level=high
-      - name: Audit frontend dependencies
-        run: cd apps/web && npm audit --omit=dev --audit-level=high
+      - name: Generate API lockfile and audit production dependencies
+        run: cd apps/api && npm install --package-lock-only --ignore-scripts && npm audit --omit=dev --audit-level=high
+      - name: Generate frontend lockfile and audit production dependencies
+        run: cd apps/web && npm install --package-lock-only --ignore-scripts && npm audit --omit=dev --audit-level=high
   container-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
