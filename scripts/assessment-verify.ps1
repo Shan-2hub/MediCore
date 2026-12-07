@@ -31,8 +31,6 @@ do {
   if($worker.Count -eq 0 -or $worker[0].State -ne "running") { $allReady=$false }
   if(-not $allReady) { Start-Sleep -Seconds 5 }
 } while(-not $allReady -and (Get-Date) -lt $deadline)
-if(-not $allReady) { Start-Sleep -Seconds 5 }
-} while(-not $allReady -and (Get-Date) -lt $deadline)
 if(-not $allReady) { docker compose ps; docker compose logs --tail=100 api web analytics notification-worker postgres redis fhir-mock; throw "Timed out waiting for service readiness." }
 Step "Service status"
 docker compose ps
