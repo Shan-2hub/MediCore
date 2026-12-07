@@ -224,6 +224,18 @@ test('FHIR outbound endpoint rejects unsupported and mismatched resource types',
     body: JSON.stringify({ resourceType: 'Patient', id: 'synthetic-only' })
   });
   assert.equal(mismatch.status, 400, 'FHIR body resourceType must match the endpoint');
+
+  const missingPatient = await request('/fhir/Observation', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ resourceType: 'Observation', status: 'final' })
+  });
+  assert.equal(missingPatient.status, 400, 'outbound resources must identify exactly one patient');
+
+  const noConsent = await request('/fhir/Patient', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ resourceType: 'Patient', id: ids.patientA })
+  });
+  assert.equal(noConsent.status, 403, 'outbound FHIR exchange requires active patient consent');
 });
 
 
