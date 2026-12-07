@@ -6,7 +6,8 @@
 - Access JWT and refresh-token secrets are independent environment variables.
 - Refresh tokens are stored hashed and rotated; logout revokes the current refresh token.
 - RBAC is checked in API routes, not only in UI.
-- Patient self-access is linked through Patient.userId; unauthorized record reads are denied.
+- Patient self-access is linked through Patient.userId. Doctors require a linked provider appointment; nurses require an encounter linked to their provider assignment; receptionists require an appointment relationship; lab technicians require a lab order; billing officers require an invoice. Unknown roles and missing relationships are denied.
+- Patient directory responses expose only patient ID, MRN, name, and creation date; detailed record access is checked separately.
 - Clinical record reads and important mutations write audit events.
 - All request bodies are schema-validated.
 - Helmet, CORS allowlist, request IDs, generic server errors and health checks are enabled.
