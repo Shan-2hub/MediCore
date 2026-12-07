@@ -1,6 +1,6 @@
 # Assessment 15 — Incident simulation evidence
 
-This is a tabletop and execution record. Complete the result fields only after running each scenario. Use synthetic data.
+This is an execution record. Use synthetic data only. Run safe checks with `scripts/incident-simulation.ps1`; use `-RunDisruptive` only against a disposable local Compose stack. Complete result fields only after observing actual behavior.
 
 ## Scenario A — Cross-patient access attempt
 - Setup: create two synthetic patients and a PATIENT token for the first.
