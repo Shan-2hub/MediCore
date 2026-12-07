@@ -1,0 +1,128 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
+const baseUrl = process.env.API_TEST_BASE_URL || 'http://127.0.0.1:4000';
+const secret = process.env.JWT_ACCESS_SECRET;
+const suffix = crypto.randomUUID();
+const ids = { users: [], patients: [], providers: [], appointments: [], encounters: [], departments: [] };
+let tokens;
+
+function token(user) {
+  return jwt.sign({ sub: user.id, role: user.role, email: user.email }, secret, { expiresIn: '5m' });
+}
+
+async function request(path, accessToken, options = {}) {
+  return fetch(`${baseUrl}/api/v1${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+      ...options.headers
+    }
+  });
+}
+
+before(async () => {
+  assert.ok(secret, 'JWT_ACCESS_SECRET must be configured for integration tests');
+  const patientUserA = await prisma.user.create({
+    data: { email: `patient-a-${suffix}@example.test`, passwordHash: 'test-only', name: 'Synthetic Patient A', role: 'PATIENT' }
+  });
+  const patientUserB = await prisma.user.create({
+    data: { email: `patient-b-${suffix}@example.test`, passwordHash: 'test-only', name: 'Synthetic Patient B', role: 'PATIENT' }
+  });
+  const doctorUser = await prisma.user.create({
+    data: { email: `doctor-${suffix}@example.test`, passwordHash: 'test-only', name: 'Synthetic Doctor', role: 'DOCTOR' }
+  });
+  ids.users.push(patientUserA.id, patientUserB.id, doctorUser.id);
+
+  const department = await prisma.department.create({ data: { name: `Integration ${suffix}` } });
+  ids.departments.push(department.id);
+  const provider = await prisma.provider.create({
+    data: { userId: doctorUser.id, departmentId: department.id, specialty: 'Integration Testing' }
+  });
+  ids.providers.push(provider.id);
+
+  const patientA = await prisma.patient.create({
+    data: {
+      userId: patientUserA.id, mrn: `TEST-A-${suffix}`, firstName: 'Synthetic',
+      lastName: 'Patient A', dateOfBirth: new Date('1990-01-01')
+    }
+  });
+  const patientB = await prisma.patient.create({
+    data: {
+      userId: patientUserB.id, mrn: `TEST-B-${suffix}`, firstName: 'Synthetic',
+      lastName: 'Patient B', dateOfBirth: new Date('1991-01-01')
+    }
+  });
+  ids.patients.push(patientA.id, patientB.id);
+
+  const appointment = await prisma.appointment.create({
+    data: {
+      patientId: patientA.id, providerId: provider.id,
+      startsAt: new Date('2027-01-04T04:00:00.000Z'),
+      endsAt: new Date('2027-01-04T04:30:00.000Z'),
+      timezone: 'Asia/Kolkata', status: 'BOOKED'
+    }
+  });
+  ids.appointments.push(appointment.id);
+  const encounterA = await prisma.encounter.create({
+    data: { patientId: patientA.id, appointmentId: appointment.id, notes: 'Synthetic integration test' }
+  });
+  const encounterB = await prisma.encounter.create({
+    data: { patientId: patientB.id, notes: 'Synthetic unassigned encounter' }
+  });
+  ids.encounters.push(encounterA.id, encounterB.id);
+  tokens = {
+    patientA: token(patientUserA),
+    patientB: token(patientUserB),
+    doctor: token(doctorUser)
+  };
+  ids.encounterA = encounterA.id;
+  ids.encounterB = encounterB.id;
+  ids.patientA = patientA.id;
+  ids.patientB = patientB.id;
+});
+
+after(async () => {
+  if (ids.encounters.length) await prisma.encounter.deleteMany({ where: { id: { in: ids.encounters } } });
+  if (ids.appointments.length) await prisma.appointment.deleteMany({ where: { id: { in: ids.appointments } } });
+  if (ids.patients.length) await prisma.patient.deleteMany({ where: { id: { in: ids.patients } } });
+  if (ids.providers.length) await prisma.provider.deleteMany({ where: { id: { in: ids.providers } } });
+  if (ids.departments.length) await prisma.department.deleteMany({ where: { id: { in: ids.departments } } });
+  if (ids.users.length) await prisma.user.deleteMany({ where: { id: { in: ids.users } } });
+  await prisma.$disconnect();
+});
+
+test('database-backed patient and doctor access blocks cross-patient IDOR', async () => {
+  const ownRecord = await request(`/patients/${ids.patientA}`, tokens.patientA);
+  assert.equal(ownRecord.status, 200, 'patient can read their own linked record');
+
+  const otherPatientRecord = await request(`/patients/${ids.patientA}`, tokens.patientB);
+  assert.equal(otherPatientRecord.status, 403, 'patient cannot read another patient record');
+
+  const assignedPatient = await request(`/patients/${ids.patientA}`, tokens.doctor);
+  assert.equal(assignedPatient.status, 200, 'doctor can read a patient with an assigned appointment');
+
+  const unassignedPatient = await request(`/patients/${ids.patientB}`, tokens.doctor);
+  assert.equal(unassignedPatient.status, 403, 'doctor cannot read a patient without an assigned appointment');
+
+  const unauthorizedSign = await request(`/encounters/${ids.encounterB}/sign`, tokens.doctor, {
+    method: 'PATCH', body: JSON.stringify({})
+  });
+  assert.equal(unauthorizedSign.status, 403, 'doctor cannot sign an unassigned patient encounter');
+
+  const unauthorizedPrescription = await request(`/encounters/${ids.encounterB}/prescriptions`, tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ medication: 'Test medicine', dose: '1 tablet', route: 'oral', frequency: 'daily' })
+  });
+  assert.equal(unauthorizedPrescription.status, 403, 'doctor cannot prescribe for an unassigned patient');
+
+  const unchangedEncounter = await prisma.encounter.findUnique({ where: { id: ids.encounterB } });
+  assert.equal(unchangedEncounter.status, 'OPEN', 'denied requests must not change encounter state');
+  assert.equal(await prisma.prescription.count({ where: { encounterId: ids.encounterB } }), 0,
+    'denied requests must not create prescriptions');
+});
