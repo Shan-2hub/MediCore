@@ -4,7 +4,13 @@ This checklist is deliberately evidence-driven. A code change or a written proce
 
 ## A09 — Docker healthcare environment
 
-After pulling the latest `main`:
+After pulling the latest `main`, run the consolidated verification script from the repository root:
+
+```powershell
+.\\scripts\\assessment-verify.ps1
+```
+
+The script validates Compose, starts the stack, waits for health checks, and runs API and analytics tests.
 
 ```powershell
 git switch main
@@ -59,13 +65,13 @@ Before any external deployment:
 
 ## A15 — Incident simulation
 
-Execute the five synthetic scenarios in `INCIDENT_SIMULATION_A15.md`: cross-patient access, concurrent booking collision, worker interruption, database outage/recovery, and FHIR consent revocation. Fill every result field with actual command, timestamps, status, test output and sanitized log reference. A tabletop-only discussion is not a passed execution.
+Run `scripts/incident-simulation.ps1` for safe checks; use `-RunDisruptive` only on a disposable local stack. Review the five synthetic scenarios in `INCIDENT_SIMULATION_A15.md`: cross-patient access, concurrent booking collision, worker interruption, database outage/recovery, and FHIR consent revocation. Fill every result field with actual command, timestamps, status, test output and sanitized log reference. A tabletop-only discussion is not a passed execution.
 
 ## Evidence log
 
 | Assessment | Evidence to attach | Current disposition |
 |---|---|---|
-| A09 | Compose validation, service health, API/analytics health responses | Awaiting rebuild/health verification with this commit |
+| A09 | Compose validation, service health, API/analytics health responses | Verified locally on Dec 8; rerun consolidated script after future changes |
 | A10 | GitHub ruleset and reviewed PR | Manual GitHub configuration required |
 | A11 | Successful Actions run with all jobs | Not verified; recent runs had startup failure |
 | A12 | API + analytics tests and completed privacy matrix | Partial; expand missing role/browser cases |
