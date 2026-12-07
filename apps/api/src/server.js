@@ -51,7 +51,7 @@ async function canReadPatient(req, patientId) {
     }));
   } else if (role === 'DOCTOR') {
     relationships.hasAssignedAppointment = Boolean(await prisma.appointment.findFirst({
-      where: { patientId, status: { not: 'CANCELLED' }, provider: { userId: req.user.sub } },
+      where: { patientId, status: { not: 'CANCELLED' }, provider: { is: { userId: req.user.sub } } },
       select: { id: true }
     }));
   } else if (role === 'NURSE') {
