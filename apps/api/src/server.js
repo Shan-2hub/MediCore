@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 import { Queue } from 'bullmq';
 import { roleCanReadPatient } from './access-control.js';
+import { findMatchingProviderSchedule } from './appointment-rules.js';
 
 const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', { maxRetriesPerRequest: null });
@@ -269,10 +270,14 @@ app.post('/api/v1/appointments',auth,allow('PATIENT','RECEPTIONIST','ADMIN'),wra
  const v=z.object({patientId:z.string(),providerId:z.string(),startsAt:z.coerce.date(),endsAt:z.coerce.date(),timezone:z.string().min(3),reason:z.string().max(500).optional()}).safeParse(req.body);
  if(!v.success||v.data.endsAt<=v.data.startsAt)return fail(res,400,'Invalid appointment interval');
  if(req.user.role==='PATIENT' && !(await canReadPatient(req,v.data.patientId)))return fail(res,403,'Cannot book for another patient');
+ const provider = await prisma.provider.findUnique({ where: { id: v.data.providerId }, include: { schedules: true } });
+ if (!provider) return fail(res,404,'Provider not found');
+ const matchingSchedule = findMatchingProviderSchedule(v.data.startsAt,v.data.endsAt,provider.schedules);
+ if (!matchingSchedule) return fail(res,409,'Appointment is outside the provider schedule or timezone availability');
  const created=await prisma.$transaction(async tx=>{
   const conflict=await tx.appointment.findFirst({where:{providerId:v.data.providerId,status:{in:['REQUESTED','BOOKED','CHECKED_IN']},startsAt:{lt:v.data.endsAt},endsAt:{gt:v.data.startsAt}}});
   if(conflict)throw Object.assign(new Error('Provider already has an appointment in this time range'),{status:409});
-  return tx.appointment.create({data:{...v.data,status:'BOOKED'}});
+  return tx.appointment.create({data:{...v.data,timezone:matchingSchedule.timezone,status:'BOOKED'}});
  },{isolationLevel:'Serializable'});
  await audit(req,'APPOINTMENT_BOOKED','Appointment',created.id);res.status(201).json(created);
 }));
