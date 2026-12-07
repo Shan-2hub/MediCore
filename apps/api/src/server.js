@@ -377,9 +377,24 @@ app.get('/api/v1/audit',auth,allow('ADMIN'),wrap(async(req,res)=>{
  res.json(await prisma.auditLog.findMany({skip:(page-1)*limit,take:limit,orderBy:{createdAt:'desc'}}));
 }));
 
+// FHIR export: only an authorized clinician/patient may export a patient who has explicitly granted FHIR_EXPORT consent.
+app.get('/api/v1/fhir/patients/:patientId',auth,allow('PATIENT','DOCTOR','ADMIN'),wrap(async(req,res)=>{
+ const patientId=req.params.patientId;
+ if(!(await canReadPatient(req,patientId)))return fail(res,403,'Patient record access denied');
+ const consent=await prisma.consent.findFirst({where:{patientId,purpose:'FHIR_EXPORT',granted:true,revokedAt:null},orderBy:{recordedAt:'desc'}});
+ if(!consent)return fail(res,403,'Active FHIR export consent is required');
+ const patient=await prisma.patient.findUnique({where:{id:patientId}});
+ if(!patient)return fail(res,404,'Patient not found');
+ const resource={resourceType:'Patient',id:patient.id,identifier:[{use:'usual',type:{text:'Medical record number'},system:'urn:medicore:mrn',value:patient.mrn}],name:[{use:'official',family:patient.lastName,given:[patient.firstName]}],birthDate:patient.dateOfBirth.toISOString().slice(0,10),...(patient.phone?[{system:'phone',value:patient.phone}]:[])};
+ if(patient.email)resource.telecom=[...(resource.telecom||[]),{system:'email',value:patient.email}];
+ await audit(req,'FHIR_PATIENT_EXPORTED','Patient',patient.id,{consentId:consent.id,format:'FHIR R4'});
+ res.type('application/fhir+json').json(resource);
+}));
+
 // FHIR exchange; requires explicit endpoint/token configuration, never silently substitutes fake production integration.
 app.post('/api/v1/fhir/:resourceType',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
  const allowed=['Patient','Appointment','Encounter','Observation'];if(!allowed.includes(req.params.resourceType))return fail(res,400,'Unsupported FHIR resource type');
+ if(req.body?.resourceType!==req.params.resourceType)return fail(res,400,'FHIR resourceType must match the URL');
  if(!process.env.FHIR_BASE_URL)return fail(res,503,'FHIR endpoint is not configured');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{
