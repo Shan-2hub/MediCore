@@ -59,7 +59,6 @@ services:
   notification-worker:
     build: ./apps/api
     command: ["node", "src/notification-worker.js"]
-    env_file: .env
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       NOTIFICATION_MODE: ${NOTIFICATION_MODE:-console}
