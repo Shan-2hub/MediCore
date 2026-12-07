@@ -385,8 +385,8 @@ app.get('/api/v1/fhir/patients/:patientId',auth,allow('PATIENT','DOCTOR','ADMIN'
  if(!consent)return fail(res,403,'Active FHIR export consent is required');
  const patient=await prisma.patient.findUnique({where:{id:patientId}});
  if(!patient)return fail(res,404,'Patient not found');
- const resource={resourceType:'Patient',id:patient.id,identifier:[{use:'usual',type:{text:'Medical record number'},system:'urn:medicore:mrn',value:patient.mrn}],name:[{use:'official',family:patient.lastName,given:[patient.firstName]}],birthDate:patient.dateOfBirth.toISOString().slice(0,10),...(patient.phone?[{system:'phone',value:patient.phone}]:[])};
- if(patient.email)resource.telecom=[...(resource.telecom||[]),{system:'email',value:patient.email}];
+ const telecom=[...(patient.phone?[{system:'phone',value:patient.phone}]:[]),...(patient.email?[{system:'email',value:patient.email}]:[])];
+ const resource={resourceType:'Patient',id:patient.id,identifier:[{use:'usual',type:{text:'Medical record number'},system:'urn:medicore:mrn',value:patient.mrn}],name:[{use:'official',family:patient.lastName,given:[patient.firstName]}],birthDate:patient.dateOfBirth.toISOString().slice(0,10),...(telecom.length?{telecom}:{})};
  await audit(req,'FHIR_PATIENT_EXPORTED','Patient',patient.id,{consentId:consent.id,format:'FHIR R4'});
  res.type('application/fhir+json').json(resource);
 }));
