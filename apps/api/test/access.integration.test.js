@@ -210,3 +210,18 @@ test('FHIR Patient export requires active consent and records an audit event', a
   const revoked = await request(`/fhir/patients/${ids.patientA}`, tokens.patientA);
   assert.equal(revoked.status, 403, 'FHIR export is denied after consent revocation');
 });
+
+
+test('FHIR outbound endpoint rejects unsupported and mismatched resource types', async () => {
+  const unsupported = await request('/fhir/MedicationRequest', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ resourceType: 'MedicationRequest' })
+  });
+  assert.equal(unsupported.status, 400, 'unsupported FHIR resource types are rejected');
+
+  const mismatch = await request('/fhir/Observation', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ resourceType: 'Patient', id: 'synthetic-only' })
+  });
+  assert.equal(mismatch.status, 400, 'FHIR body resourceType must match the endpoint');
+});
