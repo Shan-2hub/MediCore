@@ -1,0 +1,1 @@
+export async function GET(){return Response.json({message:'Use the configured Express API base URL.'},{status:200})}

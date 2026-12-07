@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: MediCore Hospital API
+  version: 1.0.0
+  description: Synthetic-data healthcare operations API.
+servers:
+  - url: http://localhost:4000/api/v1
+paths:
+  /health:
+    get:
+      summary: API, database and queue readiness
+      responses:
+        '200': {description: Ready}
+  /auth/register:
+    post:
+      summary: Register a patient account
+      responses:
+        '201': {description: Created}
+        '400': {description: Invalid input}
+        '409': {description: Email already registered}
+  /auth/login:
+    post:
+      summary: Authenticate a registered account
+      responses:
+        '200': {description: Authenticated}
+        '401': {description: Invalid credentials}
+  /patients:
+    get:
+      security: [{bearerAuth: []}]
+      summary: Paginated patient list (staff only)
+      responses:
+        '200': {description: Patient page}
+        '403': {description: Forbidden}
+    post:
+      security: [{bearerAuth: []}]
+      summary: Register patient (receptionist/admin)
+      responses:
+        '201': {description: Created}
+  /appointments:
+    get:
+      security: [{bearerAuth: []}]
+      summary: List appointments
+      responses:
+        '200': {description: Appointment page}
+    post:
+      security: [{bearerAuth: []}]
+      summary: Book appointment with conflict checking
+      responses:
+        '201': {description: Booked}
+        '409': {description: Conflict}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

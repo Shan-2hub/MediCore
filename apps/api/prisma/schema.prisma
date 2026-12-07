@@ -1,0 +1,220 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  RECEPTIONIST
+  DOCTOR
+  NURSE
+  LAB_TECHNICIAN
+  BILLING_OFFICER
+  ADMIN
+}
+
+enum AppointmentStatus {
+  REQUESTED
+  BOOKED
+  CHECKED_IN
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum EncounterStatus {
+  OPEN
+  SIGNED
+  CLOSED
+}
+
+enum OrderStatus {
+  DRAFT
+  PLACED
+  COLLECTED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  role          Role
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  patient       Patient?
+  provider      Provider?
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+model Patient {
+  id String @id @default(uuid())
+  userId String? @unique
+  user User? @relation(fields:[userId], references:[id])
+  mrn String @unique
+  firstName String
+  lastName String
+  dateOfBirth DateTime
+  phone String?
+  email String?
+  createdAt DateTime @default(now())
+  appointments Appointment[]
+  encounters Encounter[]
+  consents Consent[]
+  invoices Invoice[]
+}
+model Department {
+  id String @id @default(uuid())
+  name String @unique
+  description String?
+  providers Provider[]
+}
+model Provider {
+  id String @id @default(uuid())
+  userId String? @unique
+  user User? @relation(fields:[userId], references:[id])
+  departmentId String
+  department Department @relation(fields:[departmentId], references:[id])
+  specialty String
+  appointments Appointment[]
+  schedules ProviderSchedule[]
+}
+model ProviderSchedule {
+  id String @id @default(uuid())
+  providerId String
+  provider Provider @relation(fields:[providerId], references:[id], onDelete:Cascade)
+  weekday Int
+  startMinute Int
+  endMinute Int
+  timezone String
+  @@index([providerId, weekday])
+}
+model Appointment {
+  id String @id @default(uuid())
+  patientId String
+  patient Patient @relation(fields:[patientId], references:[id])
+  providerId String
+  provider Provider @relation(fields:[providerId], references:[id])
+  startsAt DateTime
+  endsAt DateTime
+  timezone String
+  status AppointmentStatus @default(BOOKED)
+  reason String?
+  createdAt DateTime @default(now())
+  @@index([providerId, startsAt, endsAt])
+  @@index([patientId, startsAt])
+}
+model Encounter {
+  id String @id @default(uuid())
+  patientId String
+  patient Patient @relation(fields:[patientId], references:[id])
+  appointmentId String? @unique
+  status EncounterStatus @default(OPEN)
+  notes String?
+  createdAt DateTime @default(now())
+  diagnoses Diagnosis[]
+  prescriptions Prescription[]
+  labOrders LabOrder[]
+}
+model Diagnosis {
+  id String @id @default(uuid())
+  encounterId String
+  encounter Encounter @relation(fields:[encounterId], references:[id], onDelete:Cascade)
+  code String
+  description String
+}
+model Prescription {
+  id String @id @default(uuid())
+  encounterId String
+  encounter Encounter @relation(fields:[encounterId], references:[id], onDelete:Cascade)
+  medication String
+  dose String
+  route String
+  frequency String
+  status OrderStatus @default(PLACED)
+  createdAt DateTime @default(now())
+}
+model LabOrder {
+  id String @id @default(uuid())
+  encounterId String
+  encounter Encounter @relation(fields:[encounterId], references:[id], onDelete:Cascade)
+  testCode String
+  status OrderStatus @default(PLACED)
+  orderedAt DateTime @default(now())
+  result LabResult?
+}
+model LabResult {
+  id String @id @default(uuid())
+  labOrderId String @unique
+  labOrder LabOrder @relation(fields:[labOrderId], references:[id], onDelete:Cascade)
+  value String
+  unit String
+  referenceRange String?
+  observedAt DateTime @default(now())
+}
+model Invoice {
+  id String @id @default(uuid())
+  patientId String
+  patient Patient @relation(fields:[patientId], references:[id])
+  status InvoiceStatus @default(ISSUED)
+  currency String @default("USD")
+  totalCents Int
+  dueAt DateTime?
+  createdAt DateTime @default(now())
+  items InvoiceItem[]
+}
+model InvoiceItem {
+  id String @id @default(uuid())
+  invoiceId String
+  invoice Invoice @relation(fields:[invoiceId], references:[id], onDelete:Cascade)
+  description String
+  quantity Int
+  unitPriceCents Int
+}
+model Consent {
+  id String @id @default(uuid())
+  patientId String
+  patient Patient @relation(fields:[patientId], references:[id], onDelete:Cascade)
+  purpose String
+  granted Boolean
+  recordedAt DateTime @default(now())
+  revokedAt DateTime?
+  @@index([patientId, purpose])
+}
+model AuditLog {
+  id String @id @default(uuid())
+  actorUserId String?
+  action String
+  resourceType String
+  resourceId String?
+  requestId String
+  details Json
+  createdAt DateTime @default(now())
+  @@index([actorUserId, createdAt])
+  @@index([resourceType, resourceId])
+}
