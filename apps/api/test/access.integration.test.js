@@ -225,3 +225,28 @@ test('FHIR outbound endpoint rejects unsupported and mismatched resource types',
   });
   assert.equal(mismatch.status, 400, 'FHIR body resourceType must match the endpoint');
 });
+
+
+test('notification sandbox queues receptionist requests and blocks patient requests', async () => {
+  const denied = await request('/notifications', tokens.patientA, {
+    method: 'POST',
+    body: JSON.stringify({ channel: 'EMAIL', recipient: 'synthetic@example.test', message: 'Synthetic reminder' })
+  });
+  assert.equal(denied.status, 403, 'patients cannot enqueue staff notifications');
+
+  const invalid = await request('/notifications', tokens.receptionist, {
+    method: 'POST',
+    body: JSON.stringify({ channel: 'PIGEON', recipient: 'synthetic@example.test', message: 'Synthetic reminder' })
+  });
+  assert.equal(invalid.status, 400, 'unsupported notification channels are rejected');
+
+  const queued = await request('/notifications', tokens.receptionist, {
+    method: 'POST',
+    body: JSON.stringify({ channel: 'EMAIL', recipient: 'synthetic@example.test', message: 'Synthetic reminder' })
+  });
+  assert.equal(queued.status, 202, 'valid staff notification is accepted into the queue');
+  const result = await queued.json();
+  assert.equal(result.queued, true);
+  assert.ok(result.jobId);
+  assert.equal(result.mode, 'console');
+});
