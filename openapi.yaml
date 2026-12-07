@@ -1,56 +1,372 @@
 openapi: 3.1.0
 info:
   title: MediCore Hospital API
-  version: 1.0.0
-  description: Synthetic-data healthcare operations API.
+  version: 1.1.0
+  description: Synthetic-data healthcare operations API. Educational use only; not clinically validated.
 servers:
-  - url: http://localhost:4000/api/v1
+  - url: http://localhost:4001/api/v1
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Patients
+  - name: Providers
+  - name: Appointments
+  - name: Care
+  - name: Billing
+  - name: Consent
+  - name: Interoperability
+  - name: Notifications
 paths:
   /health:
     get:
+      tags: [Health]
       summary: API, database and queue readiness
       responses:
         '200': {description: Ready}
+        '503': {description: Dependency unavailable}
   /auth/register:
     post:
+      tags: [Authentication]
       summary: Register a patient account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
       responses:
-        '201': {description: Created}
+        '201': {description: Patient account created}
         '400': {description: Invalid input}
         '409': {description: Email already registered}
   /auth/login:
     post:
-      summary: Authenticate a registered account
+      tags: [Authentication]
+      summary: Authenticate a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
       responses:
         '200': {description: Authenticated}
+        '400': {description: Invalid input}
         '401': {description: Invalid credentials}
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [refreshToken], properties: {refreshToken: {type: string}}}
+      responses:
+        '200': {description: Tokens rotated}
+        '401': {description: Refresh token invalid or revoked}
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      security: [{bearerAuth: []}]
+      summary: Revoke the supplied refresh token
+      responses:
+        '204': {description: Logged out}
+        '401': {description: Unauthorized}
+  /me:
+    get:
+      tags: [Authentication]
+      security: [{bearerAuth: []}]
+      summary: Get current user profile
+      responses:
+        '200': {description: Current user}
+        '401': {description: Unauthorized}
   /patients:
     get:
+      tags: [Patients]
       security: [{bearerAuth: []}]
-      summary: Paginated patient list (staff only)
+      summary: List relationship-scoped patient directory entries
       responses:
-        '200': {description: Patient page}
+        '200': {description: Paginated patient directory}
         '403': {description: Forbidden}
     post:
+      tags: [Patients]
       security: [{bearerAuth: []}]
-      summary: Register patient (receptionist/admin)
+      summary: Register a patient profile
       responses:
-        '201': {description: Created}
+        '201': {description: Patient created}
+        '400': {description: Invalid patient details}
+        '403': {description: Forbidden}
+  /patients/{patientId}:
+    get:
+      tags: [Patients]
+      security: [{bearerAuth: []}]
+      summary: Read a relationship-authorized patient record
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Patient record}
+        '403': {description: Access denied}
+        '404': {description: Patient not found}
+  /departments:
+    get:
+      tags: [Providers]
+      security: [{bearerAuth: []}]
+      summary: List departments
+      responses:
+        '200': {description: Department list}
+    post:
+      tags: [Providers]
+      security: [{bearerAuth: []}]
+      summary: Create a department (admin)
+      responses:
+        '201': {description: Department created}
+        '403': {description: Forbidden}
+  /providers:
+    get:
+      tags: [Providers]
+      security: [{bearerAuth: []}]
+      summary: List providers and schedules
+      responses:
+        '200': {description: Provider list}
+    post:
+      tags: [Providers]
+      security: [{bearerAuth: []}]
+      summary: Create provider (admin)
+      responses:
+        '201': {description: Provider created}
+        '403': {description: Forbidden}
+  /providers/{providerId}/schedules:
+    post:
+      tags: [Providers]
+      security: [{bearerAuth: []}]
+      summary: Add provider weekly schedule (admin)
+      parameters:
+        - in: path
+          name: providerId
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Schedule created}
+        '400': {description: Invalid schedule}
   /appointments:
     get:
+      tags: [Appointments]
       security: [{bearerAuth: []}]
-      summary: List appointments
+      summary: List appointments visible to the current role
       responses:
-        '200': {description: Appointment page}
+        '200': {description: Paginated appointments}
     post:
+      tags: [Appointments]
       security: [{bearerAuth: []}]
-      summary: Book appointment with conflict checking
+      summary: Book appointment with provider schedule and overlap validation
       responses:
-        '201': {description: Booked}
-        '409': {description: Conflict}
+        '201': {description: Appointment booked}
+        '400': {description: Invalid interval}
+        '403': {description: Access denied}
+        '409': {description: Outside schedule or slot conflict}
+  /appointments/{id}/cancel:
+    patch:
+      tags: [Appointments]
+      security: [{bearerAuth: []}]
+      summary: Cancel an appointment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Appointment cancelled}
+        '403': {description: Forbidden}
+        '404': {description: Not found}
+  /appointments/{id}/waitlist:
+    post:
+      tags: [Appointments]
+      security: [{bearerAuth: []}]
+      summary: Add patient to appointment waitlist (receptionist/admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Waitlist entry created}
+  /encounters:
+    post:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Create encounter for an authorized patient
+      responses:
+        '201': {description: Encounter created}
+        '403': {description: Forbidden}
+  /encounters/{id}/sign:
+    patch:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Sign/close encounter
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Encounter signed}
+        '403': {description: Forbidden}
+  /encounters/{id}/diagnoses:
+    post:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Add diagnosis to encounter
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Diagnosis created}
+  /encounters/{id}/prescriptions:
+    post:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Create prescription for encounter
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Prescription created}
+        '400': {description: Invalid prescription}
+  /encounters/{id}/lab-orders:
+    post:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Create lab order for encounter
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Lab order created}
+  /lab-orders/{id}/results:
+    post:
+      tags: [Care]
+      security: [{bearerAuth: []}]
+      summary: Record lab result (lab technician/admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Lab result recorded}
+        '403': {description: Forbidden}
+  /invoices:
+    post:
+      tags: [Billing]
+      security: [{bearerAuth: []}]
+      summary: Create invoice (billing officer/admin)
+      responses:
+        '201': {description: Invoice created}
+  /invoices/{id}/pay:
+    patch:
+      tags: [Billing]
+      security: [{bearerAuth: []}]
+      summary: Record invoice payment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Invoice paid}
+  /patients/{patientId}/consents:
+    post:
+      tags: [Consent]
+      security: [{bearerAuth: []}]
+      summary: Record patient consent
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema: {type: string}
+      responses:
+        '201': {description: Consent recorded}
+        '403': {description: Forbidden}
+  /consents/{id}/revoke:
+    patch:
+      tags: [Consent]
+      security: [{bearerAuth: []}]
+      summary: Revoke consent
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Consent revoked}
+  /audit:
+    get:
+      tags: [Consent]
+      security: [{bearerAuth: []}]
+      summary: Read audit records (admin)
+      responses:
+        '200': {description: Audit records}
+        '403': {description: Forbidden}
+  /fhir/patients/{patientId}:
+    get:
+      tags: [Interoperability]
+      security: [{bearerAuth: []}]
+      summary: Export patient as FHIR R4 Patient with active consent
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: FHIR Patient resource}
+        '403': {description: Consent or access denied}
+  /fhir/{resourceType}:
+    post:
+      tags: [Interoperability]
+      security: [{bearerAuth: []}]
+      summary: Forward consented Patient, Appointment, Encounter or Observation to local FHIR sandbox
+      parameters:
+        - in: path
+          name: resourceType
+          required: true
+          schema: {type: string, enum: [Patient, Appointment, Encounter, Observation]}
+      responses:
+        '201': {description: Resource accepted by local sandbox}
+        '400': {description: Unsupported or mismatched resource}
+        '403': {description: Patient access or consent denied}
+  /notifications:
+    post:
+      tags: [Notifications]
+      security: [{bearerAuth: []}]
+      summary: Queue synthetic console-mode notification (receptionist/admin)
+      responses:
+        '202': {description: Notification queued; no external delivery}
+        '400': {description: Invalid notification}
+        '403': {description: Forbidden}
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: {type: string, minLength: 2, maxLength: 100}
+        email: {type: string, format: email}
+        password: {type: string, minLength: 12, maxLength: 128}
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string}
