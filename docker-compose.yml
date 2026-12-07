@@ -26,6 +26,19 @@ services:
     networks: [private]
     restart: unless-stopped
 
+  fhir-mock:
+    build: ./apps/api
+    command: ["node", "src/fhir-mock.js"]
+    environment:
+      FHIR_MOCK_PORT: "9000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [private]
+    restart: unless-stopped
+
   api:
     build: ./apps/api
     env_file: .env
@@ -33,10 +46,13 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      FHIR_BASE_URL: ${FHIR_BASE_URL:-http://fhir-mock:9000}
+      FHIR_TOKEN: ${FHIR_TOKEN:-}
     ports: ["4001:4000"]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
+      fhir-mock: {condition: service_healthy}
     networks: [private, public]
     restart: unless-stopped
 
