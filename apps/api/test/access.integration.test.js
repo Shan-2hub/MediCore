@@ -199,7 +199,7 @@ test('FHIR Patient export requires active consent and records an audit event', a
 
   const exported = await request(`/fhir/patients/${ids.patientA}`, tokens.patientA);
   assert.equal(exported.status, 200);
-  assert.match(exported.headers.get('content-type') || '', /application\\/fhir\\+json/);
+  assert.ok((exported.headers.get('content-type') || '').includes('application/fhir+json'));
   const resource = await exported.json();
   assert.equal(resource.resourceType, 'Patient');
   assert.equal(resource.id, ids.patientA);
