@@ -213,9 +213,24 @@ app.get(
     if (req.user.role === 'PATIENT') {
       where = { userId: req.user.sub };
     } else if (req.user.role === 'DOCTOR') {
-      where = { appointments: { some: { status: { not: 'CANCELLED' }, provider: { is: { userId: req.user.sub } } } };
+      where = {
+        appointments: {
+          some: {
+            status: { not: 'CANCELLED' },
+            provider: { is: { userId: req.user.sub } }
+          }
+        }
+      };
     } else if (req.user.role === 'NURSE') {
-      where = { encounters: { some: { appointment: { provider: { userId: req.user.sub } } } } };
+      where = {
+        encounters: {
+          some: {
+            appointment: {
+              is: { provider: { is: { userId: req.user.sub } } }
+            }
+          }
+        }
+      };
     } else if (req.user.role === 'LAB_TECHNICIAN') {
       where = { encounters: { some: { labOrders: { some: {} } } } };
     } else if (req.user.role === 'BILLING_OFFICER') {
