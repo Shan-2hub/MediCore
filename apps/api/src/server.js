@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 import { Queue } from 'bullmq';
+import { roleCanReadPatient } from './access-control.js';
 
 const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', { maxRetriesPerRequest: null });
@@ -37,10 +38,44 @@ async function auth(req,res,next){
   } catch { fail(res,401,'Invalid or expired access token'); }
 }
 const allow=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():fail(res,403,'Insufficient role');
-async function canReadPatient(req,patientId){
-  if(req.user.role==='ADMIN'||['DOCTOR','NURSE','RECEPTIONIST','LAB_TECHNICIAN','BILLING_OFFICER'].includes(req.user.role)) return true;
-  const patient=await prisma.patient.findFirst({where:{id:patientId,userId:req.user.sub}});
-  return Boolean(patient);
+async function canReadPatient(req, patientId) {
+  const role = req.user.role;
+  if (role === 'ADMIN') return true;
+
+  const relationships = {};
+  if (role === 'PATIENT') {
+    relationships.ownsRecord = Boolean(await prisma.patient.findFirst({
+      where: { id: patientId, userId: req.user.sub },
+      select: { id: true }
+    }));
+  } else if (role === 'DOCTOR') {
+    relationships.hasAssignedAppointment = Boolean(await prisma.appointment.findFirst({
+      where: { patientId, status: { not: 'CANCELLED' }, provider: { userId: req.user.sub } },
+      select: { id: true }
+    }));
+  } else if (role === 'NURSE') {
+    relationships.hasAssignedEncounter = Boolean(await prisma.encounter.findFirst({
+      where: { patientId, appointment: { provider: { userId: req.user.sub } } },
+      select: { id: true }
+    }));
+  } else if (role === 'RECEPTIONIST') {
+    relationships.hasAppointment = Boolean(await prisma.appointment.findFirst({
+      where: { patientId },
+      select: { id: true }
+    }));
+  } else if (role === 'LAB_TECHNICIAN') {
+    relationships.hasLabOrder = Boolean(await prisma.labOrder.findFirst({
+      where: { encounter: { patientId } },
+      select: { id: true }
+    }));
+  } else if (role === 'BILLING_OFFICER') {
+    relationships.hasInvoice = Boolean(await prisma.invoice.findFirst({
+      where: { patientId },
+      select: { id: true }
+    }));
+  }
+
+  return roleCanReadPatient(role, relationships);
 }
 async function patientGuard(req,res,next){
   const patientId=req.params.patientId||req.body.patientId;
