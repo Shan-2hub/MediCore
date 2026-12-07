@@ -281,10 +281,11 @@ app.post('/api/v1/appointments',auth,allow('PATIENT','RECEPTIONIST','ADMIN'),wra
  },{isolationLevel:'Serializable'});
  await audit(req,'APPOINTMENT_BOOKED','Appointment',created.id);res.status(201).json(created);
 }));
-app.get('/api/v1/appointments',auth,wrap(async(req,res)=>{
+app.get('/api/v1/appointments',auth,allow('PATIENT','RECEPTIONIST','DOCTOR','NURSE','ADMIN'),wrap(async(req,res)=>{
  const where={...(req.query.providerId?{providerId:String(req.query.providerId)}:{}),...(req.query.status?{status:String(req.query.status)}:{})};
- if(req.user.role==='PATIENT'){const p=await prisma.patient.findUnique({where:{userId:req.user.sub}});if(!p)return res.json({data:[]});where.patientId=p.id;}
- const page=Math.max(1,Number(req.query.page)||1),limit=Math.min(100,Number(req.query.limit)||20);
+ if(req.user.role==='PATIENT'){const p=await prisma.patient.findUnique({where:{userId:req.user.sub}});if(!p)return res.json({data:[],page:1,limit:20,total:0});where.patientId=p.id;}
+ if(req.user.role==='DOCTOR'||req.user.role==='NURSE'){where.provider={is:{userId:req.user.sub}};}
+ const page=Math.max(1,Number(req.query.page)||1),limit=Math.min(100,Math.max(1,Number(req.query.limit)||20));
  const [data,total]=await prisma.$transaction([prisma.appointment.findMany({where,skip:(page-1)*limit,take:limit,orderBy:{startsAt:'asc'}}),prisma.appointment.count({where})]);res.json({data,page,limit,total});
 }));
 app.patch('/api/v1/appointments/:id/cancel',auth,wrap(async(req,res)=>{
@@ -340,11 +341,11 @@ app.patch('/api/v1/invoices/:id/pay',auth,allow('BILLING_OFFICER','ADMIN'),wrap(
  const i=await prisma.invoice.findUnique({where:{id:req.params.id}});if(!i)return fail(res,404,'Invoice not found');if(i.status!=='ISSUED')return fail(res,409,'Invoice is not payable');
  const u=await prisma.invoice.update({where:{id:i.id},data:{status:'PAID'}});await audit(req,'INVOICE_PAID','Invoice',i.id);res.json(u);
 }));
-app.post('/api/v1/patients/:patientId/consents',auth,patientGuard,wrap(async(req,res)=>{
+app.post('/api/v1/patients/:patientId/consents',auth,allow('PATIENT','ADMIN'),patientGuard,wrap(async(req,res)=>{
  const v=z.object({purpose:z.string().min(3),granted:z.boolean()}).safeParse(req.body);if(!v.success)return fail(res,400,'Invalid consent');
  const c=await prisma.consent.create({data:{patientId:req.params.patientId,...v.data}});await audit(req,'CONSENT_RECORDED','Consent',c.id);res.status(201).json(c);
 }));
-app.patch('/api/v1/consents/:id/revoke',auth,wrap(async(req,res)=>{
+app.patch('/api/v1/consents/:id/revoke',auth,allow('PATIENT','ADMIN'),wrap(async(req,res)=>{
  const c=await prisma.consent.findUnique({where:{id:req.params.id}});if(!c)return fail(res,404,'Consent not found');
  if(!(await canReadPatient(req,c.patientId)))return fail(res,403,'Consent access denied');
  const u=await prisma.consent.update({where:{id:c.id},data:{granted:false,revokedAt:new Date()}});await audit(req,'CONSENT_REVOKED','Consent',c.id);res.json(u);
