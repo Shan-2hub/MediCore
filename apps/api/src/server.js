@@ -84,6 +84,20 @@ async function patientGuard(req,res,next){
   if(!(await canReadPatient(req,patientId)))return fail(res,403,'Patient record access denied');
   next();
 }
+async function canAccessEncounter(req, encounter) {
+  if (!encounter) return false;
+  return canReadPatient(req, encounter.patientId);
+}
+async function encounterGuard(req,res,next) {
+  const encounter = await prisma.encounter.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, patientId: true, status: true }
+  });
+  if (!encounter) return fail(res,404,'Encounter not found');
+  if (!(await canAccessEncounter(req, encounter))) return fail(res,403,'Encounter access denied');
+  req.encounter = encounter;
+  next();
+}
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 
 app.get('/api/v1/health',wrap(async(_req,res)=>{await prisma.$queryRaw`SELECT 1`; await redis.ping(); res.json({status:'ok',database:'ready',queue:'ready'});}));
@@ -321,12 +335,12 @@ app.post('/api/v1/encounters',auth,allow('DOCTOR','NURSE','ADMIN'),wrap(async(re
  const e=await prisma.encounter.create({data:v.data});await audit(req,'ENCOUNTER_OPENED','Encounter',e.id);res.status(201).json(e);
 }));
 app.patch('/api/v1/encounters/:id/sign',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
- const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e)return fail(res,404,'Encounter not found');if(e.status!=='OPEN')return fail(res,409,'Encounter is not open');
+ const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e)return fail(res,404,'Encounter not found');if(!(await canAccessEncounter(req,e)))return fail(res,403,'Encounter access denied');if(e.status!=='OPEN')return fail(res,409,'Encounter is not open');
  const u=await prisma.encounter.update({where:{id:e.id},data:{status:'SIGNED'}});await audit(req,'ENCOUNTER_SIGNED','Encounter',e.id);res.json(u);
 }));
 app.post('/api/v1/encounters/:id/diagnoses',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
  const v=z.object({code:z.string().min(1),description:z.string().min(2)}).safeParse(req.body);if(!v.success)return fail(res,400,'Invalid diagnosis data');
- const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e||e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
+ const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e)return fail(res,404,'Encounter not found');if(!(await canAccessEncounter(req,e)))return fail(res,403,'Encounter access denied');if(e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
  res.status(201).json(await prisma.diagnosis.create({data:{...v.data,encounterId:e.id}}));
 }));
 app.post('/api/v1/encounters/:id/prescriptions',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
