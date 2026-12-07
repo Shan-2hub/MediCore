@@ -92,15 +92,17 @@ jobs:
       - run: cd apps/web && npm install
       - run: cd apps/web && npx playwright install --with-deps chromium
       - run: cd apps/web && npm run test:e2e
-  dependency-review:
-    if: github.event_name == 'pull_request'
+  dependency-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Audit API dependencies
+        run: cd apps/api && npm audit --omit=dev --audit-level=high
+      - name: Audit frontend dependencies
+        run: cd apps/web && npm audit --omit=dev --audit-level=high
   container-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
