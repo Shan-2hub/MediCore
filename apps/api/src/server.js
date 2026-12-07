@@ -323,6 +323,8 @@ app.post('/api/v1/appointments/:id/waitlist',auth,allow('RECEPTIONIST','ADMIN'),
 // Care encounter lifecycle, diagnosis, prescription, lab
 app.post('/api/v1/encounters',auth,allow('DOCTOR','NURSE','ADMIN'),wrap(async(req,res)=>{
  const v=z.object({patientId:z.string(),appointmentId:z.string().optional(),notes:z.string().max(5000).optional()}).safeParse(req.body);if(!v.success)return fail(res,400,'Invalid encounter');
+ if(req.user.role!=='ADMIN' && !(await canReadPatient(req,v.data.patientId)))return fail(res,403,'Encounter access denied');
+ if(v.data.appointmentId){const appointment=await prisma.appointment.findUnique({where:{id:v.data.appointmentId}});if(!appointment||appointment.patientId!==v.data.patientId)return fail(res,400,'Appointment does not belong to patient');}
  const e=await prisma.encounter.create({data:v.data});await audit(req,'ENCOUNTER_OPENED','Encounter',e.id);res.status(201).json(e);
 }));
 app.patch('/api/v1/encounters/:id/sign',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
@@ -336,12 +338,12 @@ app.post('/api/v1/encounters/:id/diagnoses',auth,allow('DOCTOR','ADMIN'),wrap(as
 }));
 app.post('/api/v1/encounters/:id/prescriptions',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
  const v=z.object({medication:z.string().min(2),dose:z.string().min(1),route:z.string().min(2),frequency:z.string().min(2)}).safeParse(req.body);if(!v.success)return fail(res,400,'Invalid prescription');
- const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e||e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
+ const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e)return fail(res,404,'Encounter not found');if(!(await canAccessEncounter(req,e)))return fail(res,403,'Encounter access denied');if(e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
  res.status(201).json(await prisma.prescription.create({data:{...v.data,encounterId:e.id}}));
 }));
 app.post('/api/v1/encounters/:id/lab-orders',auth,allow('DOCTOR','NURSE','ADMIN'),wrap(async(req,res)=>{
  const v=z.object({testCode:z.string().min(2)}).safeParse(req.body);if(!v.success)return fail(res,400,'Invalid lab order');
- const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e||e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
+ const e=await prisma.encounter.findUnique({where:{id:req.params.id}});if(!e)return fail(res,404,'Encounter not found');if(!(await canAccessEncounter(req,e)))return fail(res,403,'Encounter access denied');if(e.status!=='OPEN')return fail(res,409,'Encounter unavailable or closed');
  res.status(201).json(await prisma.labOrder.create({data:{...v.data,encounterId:e.id}}));
 }));
 app.post('/api/v1/lab-orders/:id/results',auth,allow('LAB_TECHNICIAN','ADMIN'),wrap(async(req,res)=>{
