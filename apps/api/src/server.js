@@ -88,16 +88,7 @@ async function canAccessEncounter(req, encounter) {
   if (!encounter) return false;
   return canReadPatient(req, encounter.patientId);
 }
-async function encounterGuard(req,res,next) {
-  const encounter = await prisma.encounter.findUnique({
-    where: { id: req.params.id },
-    select: { id: true, patientId: true, status: true }
-  });
-  if (!encounter) return fail(res,404,'Encounter not found');
-  if (!(await canAccessEncounter(req, encounter))) return fail(res,403,'Encounter access denied');
-  req.encounter = encounter;
-  next();
-}
+
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 
 app.get('/api/v1/health',wrap(async(_req,res)=>{await prisma.$queryRaw`SELECT 1`; await redis.ping(); res.json({status:'ok',database:'ready',queue:'ready'});}));
