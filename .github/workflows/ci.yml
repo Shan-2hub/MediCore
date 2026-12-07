@@ -92,3 +92,23 @@ jobs:
       - run: cd apps/web && npm install
       - run: cd apps/web && npx playwright install --with-deps chromium
       - run: cd apps/web && npm run test:e2e
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+  container-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t medicore-api:ci ./apps/api
+      - name: Build web image
+        run: docker build -t medicore-web:ci ./apps/web
+      - name: Build analytics image
+        run: docker build -t medicore-analytics:ci ./services/analytics
