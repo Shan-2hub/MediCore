@@ -206,14 +206,25 @@ app.get(
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
 
     // Patients can only retrieve their own linked record.
-    const where =
-      req.user.role === 'PATIENT'
-        ? { userId: req.user.sub }
-        : {};
+    // Staff directory results are relationship-scoped and intentionally
+    // exclude direct clinical/contact identifiers. Full records use patientGuard.
+    let where = {};
+    if (req.user.role === 'PATIENT') {
+      where = { userId: req.user.sub };
+    } else if (req.user.role === 'DOCTOR') {
+      where = { appointments: { some: { status: { not: 'CANCELLED' }, provider: { userId: req.user.sub } } } };
+    } else if (req.user.role === 'NURSE') {
+      where = { encounters: { some: { appointment: { provider: { userId: req.user.sub } } } } };
+    } else if (req.user.role === 'LAB_TECHNICIAN') {
+      where = { encounters: { some: { labOrders: { some: {} } } } };
+    } else if (req.user.role === 'BILLING_OFFICER') {
+      where = { invoices: { some: {} } };
+    }
 
     const [data, total] = await prisma.$transaction([
       prisma.patient.findMany({
         where,
+        select: { id: true, mrn: true, firstName: true, lastName: true, createdAt: true },
         skip: (page - 1) * limit,
         take: limit,
         orderBy: { createdAt: 'desc' }
