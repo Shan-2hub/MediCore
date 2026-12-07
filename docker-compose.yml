@@ -40,6 +40,18 @@ services:
     networks: [private, public]
     restart: unless-stopped
 
+  notification-worker:
+    build: ./apps/api
+    command: ["node", "src/notification-worker.js"]
+    env_file: .env
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      NOTIFICATION_MODE: ${NOTIFICATION_MODE:-console}
+    depends_on:
+      redis: {condition: service_healthy}
+    networks: [private]
+    restart: unless-stopped
+
   web:
     build: ./apps/web
     environment:
