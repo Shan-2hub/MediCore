@@ -37,7 +37,10 @@ before(async () => {
   const doctorUser = await prisma.user.create({
     data: { email: `doctor-${suffix}@example.test`, passwordHash: 'test-only', name: 'Synthetic Doctor', role: 'DOCTOR' }
   });
-  ids.users.push(patientUserA.id, patientUserB.id, doctorUser.id);
+  const receptionistUser = await prisma.user.create({
+    data: { email: `reception-${suffix}@example.test`, passwordHash: 'test-only', name: 'Synthetic Receptionist', role: 'RECEPTIONIST' }
+  });
+  ids.users.push(patientUserA.id, patientUserB.id, doctorUser.id, receptionistUser.id);
 
   const department = await prisma.department.create({ data: { name: `Integration ${suffix}` } });
   ids.departments.push(department.id);
@@ -45,6 +48,9 @@ before(async () => {
     data: { userId: doctorUser.id, departmentId: department.id, specialty: 'Integration Testing' }
   });
   ids.providers.push(provider.id);
+  await prisma.providerSchedule.create({
+    data: { providerId: provider.id, weekday: 1, startMinute: 540, endMinute: 1020, timezone: 'Asia/Kolkata' }
+  });
 
   const patientA = await prisma.patient.create({
     data: {
@@ -79,7 +85,8 @@ before(async () => {
   tokens = {
     patientA: token(patientUserA),
     patientB: token(patientUserB),
-    doctor: token(doctorUser)
+    doctor: token(doctorUser),
+    receptionist: token(receptionistUser)
   };
   ids.encounterA = encounterA.id;
   ids.encounterB = encounterB.id;
@@ -137,4 +144,44 @@ test('database-backed patient and doctor access blocks cross-patient IDOR', asyn
   assert.equal(unchangedEncounter.status, 'OPEN', 'denied requests must not change encounter state');
   assert.equal(await prisma.prescription.count({ where: { encounterId: ids.encounterB } }), 0,
     'denied requests must not create prescriptions');
+});
+
+test('appointment API rejects overlapping provider bookings', async () => {
+  const overlap = await request('/appointments', tokens.receptionist, {
+    method: 'POST',
+    body: JSON.stringify({
+      patientId: ids.patientB,
+      providerId: ids.providers[0],
+      startsAt: '2027-01-04T04:15:00.000Z',
+      endsAt: '2027-01-04T04:45:00.000Z',
+      timezone: 'Asia/Kolkata'
+    })
+  });
+  assert.equal(overlap.status, 409, 'overlapping an existing appointment must be rejected');
+
+  const available = await request('/appointments', tokens.receptionist, {
+    method: 'POST',
+    body: JSON.stringify({
+      patientId: ids.patientB,
+      providerId: ids.providers[0],
+      startsAt: '2027-01-04T05:00:00.000Z',
+      endsAt: '2027-01-04T05:30:00.000Z',
+      timezone: 'Asia/Kolkata'
+    })
+  });
+  assert.equal(available.status, 201, 'an available slot within provider schedule can be booked');
+  const booked = await available.json();
+  ids.appointments.push(booked.id);
+
+  const secondOverlap = await request('/appointments', tokens.receptionist, {
+    method: 'POST',
+    body: JSON.stringify({
+      patientId: ids.patientA,
+      providerId: ids.providers[0],
+      startsAt: '2027-01-04T05:15:00.000Z',
+      endsAt: '2027-01-04T05:45:00.000Z',
+      timezone: 'Asia/Kolkata'
+    })
+  });
+  assert.equal(secondOverlap.status, 409, 'new booking must prevent a later overlapping booking');
 });
