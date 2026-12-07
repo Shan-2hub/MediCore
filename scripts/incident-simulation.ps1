@@ -14,15 +14,18 @@ if(-not $RunDisruptive) {
   exit 0
 }
 if((Read-Host "This stops/restarts local worker and PostgreSQL. Type DISRUPT-LOCAL") -ne "DISRUPT-LOCAL") { throw "Disruptive scenarios cancelled." }
-Write-Host "Scenario C: stop/restart notification worker and inspect redacted logs."
+Write-Host "Scenario C: stop worker, enqueue through the API test suite, then restart and inspect redacted logs."
 docker compose stop notification-worker
 if($LASTEXITCODE -ne 0) { throw "Could not stop notification worker." }
 try {
+  docker compose exec -T api npm test
+  if($LASTEXITCODE -ne 0) { throw "API tests failed while worker was stopped." }
+} finally {
   docker compose start notification-worker
   if($LASTEXITCODE -ne 0) { throw "Could not restart notification worker." }
-  Start-Sleep -Seconds 8
-  docker compose logs --tail=60 notification-worker
-} finally { docker compose start notification-worker | Out-Null }
+}
+Start-Sleep -Seconds 8
+docker compose logs --tail=60 notification-worker
 Write-Host "Scenario D: PostgreSQL readiness failure and recovery."
 docker compose stop postgres
 if($LASTEXITCODE -ne 0) { throw "Could not stop PostgreSQL." }
