@@ -391,15 +391,40 @@ app.get('/api/v1/fhir/patients/:patientId',auth,allow('PATIENT','DOCTOR','ADMIN'
  res.type('application/fhir+json').json(resource);
 }));
 
-// FHIR exchange; requires explicit endpoint/token configuration, never silently substitutes fake production integration.
+// FHIR exchange requires patient-level authorization, active export consent and an explicitly configured endpoint.
 app.post('/api/v1/fhir/:resourceType',auth,allow('DOCTOR','ADMIN'),wrap(async(req,res)=>{
- const allowed=['Patient','Appointment','Encounter','Observation'];if(!allowed.includes(req.params.resourceType))return fail(res,400,'Unsupported FHIR resource type');
- if(req.body?.resourceType!==req.params.resourceType)return fail(res,400,'FHIR resourceType must match the URL');
+ const allowed=['Patient','Appointment','Encounter','Observation'];
+ if(!allowed.includes(req.params.resourceType))return fail(res,400,'Unsupported FHIR resource type');
+ if(!req.body||req.body.resourceType!==req.params.resourceType)return fail(res,400,'FHIR resourceType must match the URL');
+
+ const patientReferences=[];
+ if(req.params.resourceType==='Patient'&&typeof req.body.id==='string')patientReferences.push(req.body.id);
+ for(const reference of [req.body.subject?.reference,req.body.patient?.reference,req.body.beneficiary?.reference]){
+  if(typeof reference==='string'&&reference.startsWith('Patient/'))patientReferences.push(reference.slice('Patient/'.length));
+ }
+ if(req.params.resourceType==='Appointment'&&Array.isArray(req.body.participant)){
+  for(const participant of req.body.participant){
+   const reference=participant?.actor?.reference;
+   if(typeof reference==='string'&&reference.startsWith('Patient/'))patientReferences.push(reference.slice('Patient/'.length));
+  }
+ }
+ const uniquePatientIds=[...new Set(patientReferences.filter(Boolean))];
+ if(uniquePatientIds.length!==1)return fail(res,400,'FHIR resource must identify exactly one patient');
+ const patientId=uniquePatientIds[0];
+ if(!(await canReadPatient(req,patientId)))return fail(res,403,'Patient record access denied');
+ const patient=await prisma.patient.findUnique({where:{id:patientId},select:{id:true}});
+ if(!patient)return fail(res,404,'Patient not found');
+ const consent=await prisma.consent.findFirst({where:{patientId,purpose:'FHIR_EXPORT',granted:true,revokedAt:null},orderBy:{recordedAt:'desc'}});
+ if(!consent)return fail(res,403,'Active FHIR export consent is required');
  if(!process.env.FHIR_BASE_URL)return fail(res,503,'FHIR endpoint is not configured');
+
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{
   const response=await fetch(`${process.env.FHIR_BASE_URL.replace(/\/$/,'')}/${req.params.resourceType}`,{method:'POST',headers:{'Content-Type':'application/fhir+json',...(process.env.FHIR_TOKEN?{Authorization:`Bearer ${process.env.FHIR_TOKEN}`}:{})},body:JSON.stringify(req.body),signal:controller.signal});
-  const body=await response.json().catch(()=>({}));if(!response.ok)return fail(res,response.status,'FHIR server rejected resource');res.status(201).json(body);
+  const body=await response.json().catch(()=>({}));
+  if(!response.ok)return fail(res,response.status,'FHIR server rejected resource');
+  await audit(req,'FHIR_RESOURCE_EXPORTED',req.params.resourceType,patientId,{consentId:consent.id});
+  res.status(201).json(body);
  } finally {clearTimeout(timer);}
 }));
 app.post('/api/v1/notifications',auth,allow('RECEPTIONIST','ADMIN'),wrap(async(req,res)=>{
