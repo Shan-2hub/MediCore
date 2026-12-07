@@ -30,6 +30,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://app:app@localhost:5432/medicore
       - run: node --check apps/api/src/server.js
+      - name: Start synthetic FHIR sandbox
+        run: |
+          cd apps/api
+          nohup node src/fhir-mock.js > /tmp/medicore-fhir-mock.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:9000/health; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/medicore-fhir-mock.log
+          exit 1
       - name: Start API for integration tests
         run: |
           cd apps/api
@@ -43,12 +53,14 @@ jobs:
         env:
           DATABASE_URL: postgresql://app:app@localhost:5432/medicore
           REDIS_URL: redis://localhost:6379
+          FHIR_BASE_URL: http://127.0.0.1:9000
           JWT_ACCESS_SECRET: ci-access-secret-that-is-long-enough
           JWT_REFRESH_SECRET: ci-refresh-secret-that-is-long-enough
       - run: cd apps/api && npm test
         env:
           DATABASE_URL: postgresql://app:app@localhost:5432/medicore
           REDIS_URL: redis://localhost:6379
+          FHIR_BASE_URL: http://127.0.0.1:9000
           JWT_ACCESS_SECRET: ci-access-secret-that-is-long-enough
           JWT_REFRESH_SECRET: ci-refresh-secret-that-is-long-enough
   analytics:
@@ -70,3 +82,13 @@ jobs:
       - run: cd apps/web && npm install
       - run: cd apps/web && npm test
       - run: cd apps/web && npm run build
+  frontend-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: cd apps/web && npm install
+      - run: cd apps/web && npx playwright install --with-deps chromium
+      - run: cd apps/web && npm run test:e2e
