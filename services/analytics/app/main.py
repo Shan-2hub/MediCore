@@ -12,6 +12,7 @@ class AppointmentRecord(BaseModel):
     starts_at:datetime
     ends_at:datetime
     status:str
+    wait_minutes:Optional[float]=Field(default=None,ge=0)
 class LabRecord(BaseModel):
     model_config=ConfigDict(extra="forbid")
     ordered_at:datetime
@@ -30,7 +31,7 @@ def operations(data:Dataset):
     for a in data.appointments:
         if a.ends_at<=a.starts_at: raise HTTPException(422,"Appointment end must be after start")
         utilization[a.provider_id]+=(a.ends_at-a.starts_at).total_seconds()/60
-        if a.status.upper() in {"CHECKED_IN","COMPLETED"}: wait.append(0.0)
+        if a.wait_minutes is not None and a.status.upper() in {"CHECKED_IN","COMPLETED"}: wait.append(a.wait_minutes)
     for lab in data.labs:
         if lab.completed_at:
             if lab.completed_at<lab.ordered_at: raise HTTPException(422,"Lab completion cannot precede order")
