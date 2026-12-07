@@ -434,7 +434,7 @@ app.post('/api/v1/notifications',auth,allow('RECEPTIONIST','ADMIN'),wrap(async(r
 }));
 
 app.use((err,req,res,_next)=>{console.error(JSON.stringify({level:'error',requestId:req.id,message:err.message}));res.status(err.status||500).json({error:{message:err.status?err.message:'Internal server error'},requestId:req.id});});
-const server=app.listen(Number(process.env.API_PORT||4000),'0.0.0.0',()=>console.log('MediCore API listening'));
+const server=app.listen(Number(process.env.PORT||process.env.API_PORT||4000),'0.0.0.0',()=>console.log('MediCore API listening'));
 async function shutdown(){server.close();await notificationQueue.close();await redis.quit();await prisma.$disconnect();process.exit(0);}
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
 export {app,prisma};

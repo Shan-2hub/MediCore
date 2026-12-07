@@ -92,3 +92,25 @@ jobs:
       - run: cd apps/web && npm install
       - run: cd apps/web && npx playwright install --with-deps chromium
       - run: cd apps/web && npm run test:e2e
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Generate API lockfile and audit production dependencies
+        run: cd apps/api && npm install --package-lock-only --ignore-scripts && npm audit --omit=dev --audit-level=high
+      - name: Generate frontend lockfile and audit production dependencies
+        run: cd apps/web && npm install --package-lock-only --ignore-scripts && npm audit --omit=dev --audit-level=high
+  container-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t medicore-api:ci ./apps/api
+      - name: Build web image
+        run: docker build -t medicore-web:ci ./apps/web
+      - name: Build analytics image
+        run: docker build -t medicore-analytics:ci ./services/analytics
