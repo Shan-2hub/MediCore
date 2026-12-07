@@ -239,6 +239,40 @@ test('FHIR outbound endpoint rejects unsupported and mismatched resource types',
 });
 
 
+test('FHIR outbound exchange posts only consented patient resources to the sandbox and audits success', async () => {
+  const consent = await prisma.consent.create({
+    data: { patientId: ids.patientA, purpose: 'FHIR_EXPORT', granted: true }
+  });
+  ids.consents.push(consent.id);
+
+  const response = await request('/fhir/Observation', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({
+      resourceType: 'Observation',
+      status: 'final',
+      code: { text: 'Synthetic integration observation' },
+      subject: { reference: `Patient/${ids.patientA}` }
+    })
+  });
+
+  assert.equal(response.status, 201, 'consented outbound FHIR resource is accepted by the local sandbox');
+  const resource = await response.json();
+  assert.equal(resource.resourceType, 'Observation');
+  assert.ok(resource.id, 'sandbox returns a resource identifier');
+  assert.equal(resource.meta.tag[0].code, 'synthetic', 'sandbox response is explicitly marked synthetic');
+
+  const audit = await prisma.auditLog.findFirst({
+    where: {
+      action: 'FHIR_RESOURCE_EXPORTED',
+      resourceType: 'Observation',
+      resourceId: ids.patientA
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+  assert.ok(audit, 'successful outbound FHIR exchange creates an audit record');
+  assert.equal(audit.details.consentId, consent.id);
+});
+
 test('notification sandbox queues receptionist requests and blocks patient requests', async () => {
   const denied = await request('/notifications', tokens.patientA, {
     method: 'POST',
