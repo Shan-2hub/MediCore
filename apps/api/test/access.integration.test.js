@@ -115,11 +115,23 @@ test('database-backed patient and doctor access blocks cross-patient IDOR', asyn
   });
   assert.equal(unauthorizedSign.status, 403, 'doctor cannot sign an unassigned patient encounter');
 
+  const unauthorizedEncounter = await request('/encounters', tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ patientId: ids.patientB, notes: 'Must be denied' })
+  });
+  assert.equal(unauthorizedEncounter.status, 403, 'doctor cannot create an encounter for an unassigned patient');
+
   const unauthorizedPrescription = await request(`/encounters/${ids.encounterB}/prescriptions`, tokens.doctor, {
     method: 'POST',
     body: JSON.stringify({ medication: 'Test medicine', dose: '1 tablet', route: 'oral', frequency: 'daily' })
   });
   assert.equal(unauthorizedPrescription.status, 403, 'doctor cannot prescribe for an unassigned patient');
+
+  const unauthorizedLabOrder = await request(`/encounters/${ids.encounterB}/lab-orders`, tokens.doctor, {
+    method: 'POST',
+    body: JSON.stringify({ testCode: 'CBC' })
+  });
+  assert.equal(unauthorizedLabOrder.status, 403, 'doctor cannot order labs for an unassigned patient');
 
   const unchangedEncounter = await prisma.encounter.findUnique({ where: { id: ids.encounterB } });
   assert.equal(unchangedEncounter.status, 'OPEN', 'denied requests must not change encounter state');
