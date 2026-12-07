@@ -19,10 +19,29 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 20}
       - run: cd apps/api && npm install
+      - run: cd apps/api && npx prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://app:app@localhost:5432/medicore
       - run: node --check apps/api/src/server.js
+      - name: Start API for integration tests
+        run: |
+          cd apps/api
+          nohup node src/server.js > /tmp/medicore-api.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4000/api/v1/health; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/medicore-api.log
+          exit 1
+        env:
+          DATABASE_URL: postgresql://app:app@localhost:5432/medicore
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci-access-secret-that-is-long-enough
+          JWT_REFRESH_SECRET: ci-refresh-secret-that-is-long-enough
       - run: cd apps/api && npm test
         env:
           DATABASE_URL: postgresql://app:app@localhost:5432/medicore
+          REDIS_URL: redis://localhost:6379
           JWT_ACCESS_SECRET: ci-access-secret-that-is-long-enough
           JWT_REFRESH_SECRET: ci-refresh-secret-that-is-long-enough
   analytics:
