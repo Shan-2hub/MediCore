@@ -30,7 +30,7 @@ MediCore is an educational application using synthetic data. Do not deploy real 
 - `Invoke-RestMethod http://localhost:8001/health`
 
 ## Backup
-Create a custom-format PostgreSQL backup (PowerShell):
+Create a custom-format PostgreSQL backup (PowerShell), or use the binary-safe helper script:
 ```powershell
 docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > .\medicore-backup.dump
 Get-FileHash .\medicore-backup.dump -Algorithm SHA256
@@ -38,7 +38,7 @@ Get-FileHash .\medicore-backup.dump -Algorithm SHA256
 Protect the backup as sensitive data. Encrypt it before off-host storage and apply a retention policy approved by the deploying organization.
 
 ## Restore drill
-Restore into an isolated recovery environment, never over the only copy of production:
+Restore into an isolated recovery environment, never over the only copy of production. The helper requires explicit confirmation:
 ```powershell
 docker compose exec -T postgres createdb -U medicore_app medicore_restore
 Get-Content -AsByteStream .\medicore-backup.dump | docker compose exec -T postgres pg_restore -U medicore_app -d medicore_restore --clean --if-exists
