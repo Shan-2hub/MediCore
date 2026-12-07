@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
+import { roleCanReadPatient } from '../src/access-control.js';
+import { findMatchingProviderSchedule } from '../src/appointment-rules.js';
 
 test('registration schema rejects short passwords', () => {
   const schema = z.object({
@@ -26,8 +28,6 @@ test('appointment interval identifies non-positive duration', () => {
   assert.ok(ends <= starts);
 });
 
-import { roleCanReadPatient } from '../src/access-control.js';
-
 test('patient access is denied by default for missing relationships', () => {
   for (const role of ['PATIENT', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'LAB_TECHNICIAN', 'BILLING_OFFICER', 'UNKNOWN']) {
     assert.equal(roleCanReadPatient(role, {}), false, role);
@@ -48,4 +48,28 @@ test('a relationship for another role cannot grant access', () => {
   assert.equal(roleCanReadPatient('DOCTOR', { hasInvoice: true }), false);
   assert.equal(roleCanReadPatient('LAB_TECHNICIAN', { hasAppointment: true }), false);
   assert.equal(roleCanReadPatient('BILLING_OFFICER', { hasLabOrder: true }), false);
+});
+
+test('appointment must fit provider local schedule and timezone', () => {
+  const schedule = { weekday: 1, startMinute: 540, endMinute: 1020, timezone: 'Asia/Kolkata' };
+  assert.equal(
+    findMatchingProviderSchedule('2026-12-07T04:30:00.000Z', '2026-12-07T05:00:00.000Z', [schedule]),
+    schedule
+  );
+  assert.equal(
+    findMatchingProviderSchedule('2026-12-07T12:30:00.000Z', '2026-12-07T13:00:00.000Z', [schedule]),
+    null
+  );
+  assert.equal(
+    findMatchingProviderSchedule('2026-12-08T04:30:00.000Z', '2026-12-08T05:00:00.000Z', [schedule]),
+    null
+  );
+});
+
+test('invalid timezone cannot authorize an appointment', () => {
+  const invalid = { weekday: 1, startMinute: 0, endMinute: 1440, timezone: 'Not/A_Zone' };
+  assert.equal(
+    findMatchingProviderSchedule('2026-12-07T04:30:00.000Z', '2026-12-07T05:00:00.000Z', [invalid]),
+    null
+  );
 });
