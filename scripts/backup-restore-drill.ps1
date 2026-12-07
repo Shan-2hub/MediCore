@@ -6,8 +6,10 @@ $BackupPath=[System.IO.Path]::GetFullPath($BackupPath)
 if($Mode -eq "Backup") {
   New-Item -ItemType Directory -Force -Path (Split-Path $BackupPath) | Out-Null
   Write-Host "Creating PostgreSQL custom-format backup..."
-  docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' | Set-Content -Encoding Byte -Path $BackupPath
-  if($LASTEXITCODE -ne 0) { throw "pg_dump failed." }
+  $stderrPath = "$BackupPath.stderr"
+  $proc = Start-Process -FilePath "docker" -ArgumentList @("compose","exec","-T","postgres","sh","-c",'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $BackupPath -RedirectStandardError $stderrPath
+  if($proc.ExitCode -ne 0) { if(Test-Path $stderrPath) { Get-Content $stderrPath | Write-Host }; throw "pg_dump failed." }
+  if(Test-Path $stderrPath) { Remove-Item $stderrPath -Force }
   if((Get-Item $BackupPath).Length -lt 100) { throw "Backup file is unexpectedly small." }
   $hash=Get-FileHash $BackupPath -Algorithm SHA256
   Write-Host "Backup: $BackupPath"
@@ -26,6 +28,7 @@ docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" "$1" 2>/dev/
 if($LASTEXITCODE -ne 0) { throw "Could not create isolated restore database." }
 $restoreCommand="docker compose exec -T postgres pg_restore --exit-on-error --no-owner -U medicore_app -d $RestoreDatabase"
 $redirect='"' + $BackupPath + '"'
-cmd.exe /d /c ($restoreCommand + " < " + $redirect)
-if($LASTEXITCODE -ne 0) { throw "pg_restore failed." }
+$command = $restoreCommand + " < " + $redirect
+$proc = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d","/c",$command) -NoNewWindow -Wait -PassThru
+if($proc.ExitCode -ne 0) { throw "pg_restore failed." }
 Write-Host "Restore command completed. Verify tables, synthetic fixture counts and application smoke tests before recording A14 as passed."
