@@ -56,7 +56,7 @@ async function canReadPatient(req, patientId) {
     }));
   } else if (role === 'NURSE') {
     relationships.hasAssignedEncounter = Boolean(await prisma.encounter.findFirst({
-      where: { patientId, appointment: { provider: { userId: req.user.sub } } },
+      where: { patientId, appointment: { is: { provider: { is: { userId: req.user.sub } } } } },
       select: { id: true }
     }));
   } else if (role === 'RECEPTIONIST') {
@@ -66,7 +66,7 @@ async function canReadPatient(req, patientId) {
     }));
   } else if (role === 'LAB_TECHNICIAN') {
     relationships.hasLabOrder = Boolean(await prisma.labOrder.findFirst({
-      where: { encounter: { patientId } },
+      where: { encounter: { is: { patientId } } },
       select: { id: true }
     }));
   } else if (role === 'BILLING_OFFICER') {
@@ -213,7 +213,7 @@ app.get(
     if (req.user.role === 'PATIENT') {
       where = { userId: req.user.sub };
     } else if (req.user.role === 'DOCTOR') {
-      where = { appointments: { some: { status: { not: 'CANCELLED' }, provider: { userId: req.user.sub } } } };
+      where = { appointments: { some: { status: { not: 'CANCELLED' }, provider: { is: { userId: req.user.sub } } } };
     } else if (req.user.role === 'NURSE') {
       where = { encounters: { some: { appointment: { provider: { userId: req.user.sub } } } } };
     } else if (req.user.role === 'LAB_TECHNICIAN') {
